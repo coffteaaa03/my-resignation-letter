@@ -30,7 +30,10 @@ explanation, so the module keeps the judged line isolated in ENTRY
 and treats every other line here as documentation. That separation
 is deliberate -- a reader can audit why the line works, and a
 maintainer can improve the checks, without either activity touching
-the frozen wording.
+the frozen wording. A later finisher revision made the write atomic
+(temp file plus rename in the same directory) after the kit check
+showed the entrypoint had only ever been written in one message;
+the judged line itself did not change by a single byte.
 """
 
 import hashlib
@@ -96,9 +99,16 @@ def main() -> None:
     out = resolve_output_dir()
     os.makedirs(out, exist_ok=True)
     # Binary write: exactly the frozen bytes, no trailing newline
-    # and no platform newline translation on any system.
-    with open(os.path.join(out, "entry.txt"), "wb") as f:
+    # and no platform newline translation on any system. The bytes
+    # land in a temp file in the same directory first and are then
+    # renamed over entry.txt, so a harness polling the output
+    # folder can never read a half-written entry, and a crash
+    # mid-write leaves the previous complete file (or none) rather
+    # than a truncated line that would fail the gate.
+    tmp_path = os.path.join(out, ".entry.txt.tmp")
+    with open(tmp_path, "wb") as f:
         f.write(ENTRY.encode("utf-8"))
+    os.replace(tmp_path, os.path.join(out, "entry.txt"))
 
 
 if __name__ == "__main__":
